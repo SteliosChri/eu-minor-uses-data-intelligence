@@ -88,7 +88,11 @@ st.markdown(
     }
     .hero-title { font-size: 2rem; font-weight: 700; line-height: 1.2; color: #1b6b4a; }
     .hero-sub   { font-size: 1.05rem; margin-top: 0.4rem; color: #333333; }
-    .hero-meta  { font-size: 0.85rem; margin-top: 0.6rem; color: #6b6b6b; }
+    .hero-meta  { font-size: 0.95rem; margin-top: 0.6rem; color: #333333; }
+    .finding { background: #e8f3ec; border-left: 6px solid #1b6b4a; padding: 1rem 1.4rem; margin: 0.5rem 0 1rem 0; }
+    .finding-num { font-size: 2.6rem; font-weight: 700; color: #1b6b4a; line-height: 1.1; }
+    .finding-text { font-size: 1.1rem; color: #1a1a1a; margin-top: 0.3rem; }
+    .st-key-sidebar_bottom { position: fixed; bottom: 1.5rem; width: 15rem; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -121,9 +125,10 @@ with st.sidebar:
     )
     st.caption("Type to search, or click a country on the map.")
 
-    st.divider()
-    st.markdown(f"**Data:** EUROSTAT  \n**Data year:** {LATEST} (baseline 2015–17)  \n**Last update:** {last_update}")
-    st.link_button("View code on GitHub", "https://github.com/SteliosChri/eu-minor-uses-data-intelligence")
+    with st.container(key="sidebar_bottom"):  # pinned to the bottom of the sidebar (CSS above)
+        st.divider()
+        st.markdown(f"**Data:** EUROSTAT  \n**Data year:** {LATEST} (baseline 2015–17)  \n**Last update:** {last_update}")
+        st.link_button("View code on GitHub", "https://github.com/SteliosChri/eu-minor-uses-data-intelligence")
 
 # --- HRI1 change for the EU and every country: ONE query, reused everywhere below ---
 countries = pd.read_sql(
@@ -145,9 +150,15 @@ eu_change = eu["change_pct"]
 
 # --- Headline: the key message, computed from the data ---
 target_status = "beyond" if eu_change <= -50 else "not yet at"
-st.success(
-    f"**Key finding:** EU pesticide risk (HRI1) is **{eu_change:.0f}%** compared with its 2015–17 level in {LATEST}, "
-    f"{target_status} the Farm to Fork target of -50%. Progress differs widely between member states."
+st.markdown(
+    f"""
+    <div class="finding">
+      <div class="finding-num">{eu_change:.0f}% pesticide risk in the EU</div>
+      <div class="finding-text">HRI1 in {LATEST} compared with 2015–17: {target_status} the Farm to Fork target of -50%.
+        Progress differs widely between member states.</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
 )
 
 # --- Map: change in HRI1 per country ---
