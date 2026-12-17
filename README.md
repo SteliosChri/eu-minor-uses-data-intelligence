@@ -4,6 +4,8 @@ A reproducible data pipeline and interactive dashboard on **pesticide risk** and
 built on open **EUROSTAT** data. It explores questions relevant to minor-use coordination
 (e.g. the work of the EU Minor Uses Coordination Facility).
 
+**▶ Live dashboard: [eu-minor-uses.streamlit.app](https://eu-minor-uses.streamlit.app/)**
+
 ![Dashboard](outputs/figures/dashboard.png)
 
 ## Key findings
