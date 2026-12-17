@@ -45,6 +45,7 @@ def is_leaf(code, codes):
     prefix = code.rstrip("0")
     return not any(other != code and other.startswith(prefix) for other in codes)
 
+
 def style_chart(fig, height=450):
     """Apply the shared look to a Plotly chart: font, white background, light grid."""
     fig.update_layout(
@@ -58,6 +59,7 @@ def style_chart(fig, height=450):
     fig.update_yaxes(tickfont=dict(size=15), gridcolor="#e5e5e5")
     return fig
 
+
 st.set_page_config(page_title="EU Minor Uses – Data Intelligence", page_icon="🌱", layout="wide")
 
 st.title("EU Minor Uses – Data Intelligence")
@@ -69,6 +71,7 @@ NAMES = pd.read_sql(
     "SELECT code, label FROM dimension_labels WHERE dataset_code = 'aei_hri' AND dimension = 'geo'",
     con,
 ).set_index("code")["label"]
+
 # --- Headline: the key message, computed from the data ---
 eu = pd.read_sql(
     """
@@ -207,7 +210,10 @@ with tab_risk:
         yaxis_range=[0, max(series["hri1"].max(), 100) * 1.1],
     )
     st.plotly_chart(line, config={"scrollZoom": False})
-    st.caption("Lower values mean lower risk. Each country is indexed to its own 2011–2013 level.")
+    st.caption(
+        "Lower values mean lower risk. Each country is indexed to its own 2011–2013 level. "
+        "Source: EUROSTAT (aei_hri)."
+    )
 
 # --- Tab 2: substance groups ---
 with tab_groups:
@@ -243,7 +249,8 @@ with tab_groups:
     st.plotly_chart(chart, config={"scrollZoom": False})
     st.caption(
         "HRI1 weights sales by hazard: Group 1 ×1, Group 2 ×8, Group 3 ×16, Group 4 ×64. "
-        "A fall in Group 4 (withdrawn substances) therefore drives most of the overall decrease."
+        "A fall in Group 4 (withdrawn substances) therefore drives most of the overall decrease. "
+        "Source: EUROSTAT (aei_hri)."
     )
 
 # --- Tab 3: minor crops ---
@@ -303,7 +310,7 @@ with tab_crops:
         st.caption(
             "Leaf crop codes only (no double counting); EU = sum of the 27 member states. "
             "Thresholds (≥1% nationally, <1% in the EU) are an analytical choice, not the regulatory definition of minor crops. "
-            "2024 areas may be estimates."
+            "2024 areas may be estimates. Source: EUROSTAT (apro_cpsh1)."
         )
 
 # --- Tab 4: about & data ---

@@ -15,10 +15,10 @@ data/processed/*.db
 data/processed/*.sqlite
 data/processed/*.parquet
 
+# Exception: the database snapshot used by the online dashboard (~17 MB)
+!data/processed/mucf_eurostat.db
+
 # OS & Editors
 .DS_Store
 Thumbs.db
 .vscode/
-.Rhistory
-.RData
-.Rproj.user/
