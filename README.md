@@ -55,6 +55,7 @@ python -m venv .venv
 pip install -r requirements.txt
 python scripts/01_ingest_eurostat.py   # downloads the data and builds the database (~2 min)
 streamlit run app/app.py
+python -m pytest                       # runs the unit tests (no internet needed)
 ```
 
 ## Repository structure
@@ -70,6 +71,7 @@ streamlit run app/app.py
 │   ├── 00_test_eurostat_api.py     # API smoke test
 │   └── 01_ingest_eurostat.py       # Ingestion pipeline
 ├── sql/01_schema.sql               # Database schema
+├── tests/test_eurostat_client.py   # Unit tests for the JSON-stat parser
 └── src/eurostat_client.py          # EUROSTAT API client and JSON-stat parser
 ```
 
