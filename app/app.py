@@ -25,6 +25,27 @@ GREEN = "#1b6b4a"      # main data line
 GREY = "#555555"       # targets and reference lines
 FONT = dict(family="Source Sans Pro, Arial, sans-serif", size=16, color="#222222")
 
+# Groups of active substances: readable names and meaningful colours
+GROUP_NAMES = {
+    "GRP1": "Group 1 – low-risk",
+    "GRP2": "Group 2 – approved",
+    "GRP3": "Group 3 – candidates for substitution",
+    "GRP4": "Group 4 – not approved",
+}
+GROUP_COLORS = {
+    "Group 1 – low-risk": "#2e9e5b",
+    "Group 2 – approved": "#6b7f99",
+    "Group 3 – candidates for substitution": "#e08a1e",
+    "Group 4 – not approved": "#c0392b",
+}
+
+
+def is_leaf(code, codes):
+    """A crop code is a leaf if no other code starts with its prefix (no double counting)."""
+    prefix = code.rstrip("0")
+    return not any(other != code and other.startswith(prefix) for other in codes)
+
+
 st.set_page_config(page_title="EU Minor Uses – Data Intelligence", page_icon="🌱", layout="wide")
 
 st.title("EU Minor Uses – Data Intelligence")
@@ -150,13 +171,112 @@ with tab_risk:
     st.plotly_chart(line, config={"scrollZoom": False})
     st.caption("Lower values mean lower risk. Each country is indexed to its own 2011–2013 level.")
 
-# --- Tab 2: substance groups (next step) ---
+# --- Tab 2: substance groups ---
 with tab_groups:
-    st.info("Coming next: HRI1 by group of active substances for the selected country.")
+    groups_sql = """
+        SELECT year, subst_cat, value
+        FROM fact_hri
+        WHERE geo = ? AND subst_cat IN ('GRP1', 'GRP2', 'GRP3', 'GRP4')
+        ORDER BY year
+    """
+    groups = pd.read_sql(groups_sql, con, params=(selected,))
 
-# --- Tab 3: minor crops (next step) ---
+    if groups.empty:
+        st.info(
+            f"EUROSTAT publishes the breakdown by group of substances only for the EU as a whole, "
+            f"not for individual member states. Showing **EU-27** figures instead of {name}."
+        )
+        groups = pd.read_sql(groups_sql, con, params=("EU27_2020",))
+
+    groups["year"] = groups["year"].astype(str)
+    groups["group"] = groups["subst_cat"].map(GROUP_NAMES)
+
+    chart = px.line(
+        groups, x="year", y="value", color="group", markers=True,
+        color_discrete_map=GROUP_COLORS,
+    )
+    chart.update_traces(line=dict(width=3), hovertemplate="Year %{x}<br>Index: %{y:.0f}<extra></extra>")
+    chart.update_layout(
+        font=FONT,
+        height=450,
+        margin=dict(l=0, r=0, t=10, b=0),
+        xaxis_title="Year",
+        yaxis_title="Risk index by group<br><sup>2011–2013 average = 100</sup>",
+        legend_title=None,
+        legend=dict(orientation="h", y=-0.25),
+        plot_bgcolor="white",
+    )
+    chart.update_xaxes(tickfont=dict(size=15), tickangle=0, showgrid=False)
+    chart.update_yaxes(tickfont=dict(size=15), gridcolor="#e5e5e5")
+    st.plotly_chart(chart, config={"scrollZoom": False})
+    st.caption(
+        "HRI1 weights sales by hazard: Group 1 ×1, Group 2 ×8, Group 3 ×16, Group 4 ×64. "
+        "A fall in Group 4 (withdrawn substances) therefore drives most of the overall decrease."
+    )
+
+# --- Tab 3: minor crops ---
 with tab_crops:
-    st.info("Coming next: crops that are major in the selected country but minor in the EU.")
+    if selected == "EU27_2020":
+        st.info("Select a country on the map to see crops that are **major there but minor in the EU** as a whole.")
+    else:
+        crops = pd.read_sql(
+            """
+            SELECT f.geo, f.crops, l.label, f.value AS area
+            FROM fact_crop_production AS f
+            JOIN dimension_labels AS l
+              ON  l.dataset_code = 'apro_cpsh1'
+              AND l.dimension = 'crops'
+              AND l.code = f.crops
+            WHERE f.geo <> 'EU27_2020' AND f.strucpro = 'AR_THS_HA' AND f.year = 2024
+            """,
+            con,
+        )
+        crops = crops[crops["crops"].str.fullmatch(r"[A-Z]\d{4}")]
+        codes = set(crops["crops"])
+        crops = crops[crops["crops"].apply(lambda c: is_leaf(c, codes))]
+
+        country_area = crops[crops["geo"] == selected].groupby("label")["area"].sum()
+        eu_area = crops.groupby("label")["area"].sum()
+
+        shares = pd.DataFrame({
+            name: country_area / country_area.sum() * 100,
+            "EU-27": eu_area / eu_area.sum() * 100,
+        }).dropna()
+        specific = shares[(shares[name] >= 1) & (shares["EU-27"] < 1)].copy()
+        specific["ratio"] = specific[name] / specific["EU-27"]
+        specific = specific.sort_values("ratio")
+
+        st.subheader(f"Crops that are major in {name} but minor in the EU (2024)")
+        if specific.empty:
+            st.info(f"No crop covers at least 1% of the area in {name} while covering less than 1% in the EU.")
+        else:
+            bars = specific.reset_index().melt(
+                id_vars="label", value_vars=[name, "EU-27"], var_name="area_of", value_name="share"
+            )
+            chart = px.bar(
+                bars, x="share", y="label", color="area_of", barmode="group", orientation="h",
+                color_discrete_map={name: GREEN, "EU-27": "#b0b0b0"},
+            )
+            chart.update_traces(hovertemplate="%{y}<br>%{x:.2f}% of crop area<extra></extra>")
+            chart.update_layout(
+                font=FONT,
+                height=120 + 70 * len(specific),
+                margin=dict(l=0, r=0, t=10, b=0),
+                xaxis_title="Share of total crop area (%)",
+                yaxis_title=None,
+                legend_title=None,
+                legend=dict(orientation="h", y=-0.2),
+                plot_bgcolor="white",
+            )
+            chart.update_xaxes(tickfont=dict(size=15), gridcolor="#e5e5e5")
+            chart.update_yaxes(tickfont=dict(size=15))
+            st.plotly_chart(chart, config={"scrollZoom": False})
+
+        st.caption(
+            "Leaf crop codes only (no double counting); EU = sum of the 27 member states. "
+            "Thresholds (≥1% nationally, <1% in the EU) are an analytical choice, not the regulatory definition of minor crops. "
+            "2024 areas may be estimates."
+        )
 
 # --- Tab 4: about & data (next step) ---
 with tab_about:
