@@ -62,15 +62,45 @@ def style_chart(fig, height=450):
 
 st.set_page_config(page_title="EU Minor Uses – Data Intelligence", page_icon="🌱", layout="wide")
 
-st.title("EU Minor Uses – Data Intelligence")
-st.write("Pesticide risk trends and minor crops in the EU, based on EUROSTAT data. "
-         "**Click a country on the map** to explore it; double-click an empty area to return to the EU.")
+
 
 con = sqlite3.connect(DB_PATH)
 NAMES = pd.read_sql(
     "SELECT code, label FROM dimension_labels WHERE dataset_code = 'aei_hri' AND dimension = 'geo'",
     con,
 ).set_index("code")["label"]
+
+# --- Header banner (own HTML/CSS: we define the classes, so Streamlit updates cannot break it) ---
+last_update = pd.read_sql("SELECT MAX(updated) AS d FROM datasets", con)["d"][0][:10]
+
+st.markdown(
+    """
+    <style>
+    .hero {
+        background: linear-gradient(135deg, #1b6b4a 0%, #2e9e5b 100%);
+        color: white;
+        padding: 1.6rem 2rem;
+        border-radius: 12px;
+        margin-bottom: 1rem;
+    }
+    .hero-title { font-size: 2.2rem; font-weight: 700; line-height: 1.2; }
+    .hero-sub   { font-size: 1.05rem; margin-top: 0.4rem; color: #e8f3ec; }
+    .hero-meta  { font-size: 0.85rem; margin-top: 0.8rem; opacity: 0.85; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+st.markdown(
+    f"""
+    <div class="hero">
+      <div class="hero-title">EU Minor Uses – Data Intelligence</div>
+      <div class="hero-sub">Pesticide risk trends and minor crops in the EU, based on open EUROSTAT data.</div>
+      <div class="hero-meta">Click a country on the map to explore it · double-click an empty area to return to the EU
+        · Data updated by EUROSTAT: {last_update}</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 # --- Headline: the key message, computed from the data ---
 eu = pd.read_sql(
