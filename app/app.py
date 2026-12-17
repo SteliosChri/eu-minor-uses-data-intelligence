@@ -278,9 +278,47 @@ with tab_crops:
             "2024 areas may be estimates."
         )
 
-# --- Tab 4: about & data (next step) ---
+# --- Tab 4: about & data ---
 with tab_about:
-    st.info("Coming next: data sources, update dates and methodological notes.")
+    st.subheader("Data sources")
+    meta = pd.read_sql("SELECT dataset_code, title, updated, fetched_at, n_rows FROM datasets", con)
+    meta["link"] = "https://ec.europa.eu/eurostat/databrowser/view/" + meta["dataset_code"] + "/default/table"
+    st.dataframe(
+        meta,
+        hide_index=True,
+        column_config={
+            "dataset_code": "Dataset",
+            "title": "Title",
+            "updated": "Last updated by EUROSTAT",
+            "fetched_at": "Downloaded",
+            "n_rows": st.column_config.NumberColumn("Rows", format="%d"),
+            "link": st.column_config.LinkColumn("Source", display_text="Open in EUROSTAT"),
+        },
+    )
+
+    st.subheader("Method & caveats")
+    st.markdown(
+        """
+- **HRI1** (Harmonised Risk Indicator 1) weights pesticide sales by hazard group. Each country is indexed to its
+  **own** 2011–2013 average (= 100), so the indicator compares **trends**, not absolute risk levels, between countries.
+- The **Farm to Fork target** (-50% by 2030) is measured against the **2015–2017** average.
+- The breakdown of HRI1 **by group of substances** is published by EUROSTAT **only for the EU as a whole**.
+- About **24%** of pesticide sales values are **confidential** and stored as missing (never as zero).
+  EUROSTAT does not publish an EU total for pesticide sales.
+- **Minor crops:** only leaf crop codes are used (no double counting); the EU figure is the sum of the 27 member states.
+  The thresholds (≥1% nationally, <1% in the EU) are an analytical choice, **not** the regulatory definition of minor crops.
+- Crop areas for the most recent years are often **estimates** (EUROSTAT flag `e`) and may be revised.
+        """
+    )
+
+    st.subheader("About this project")
+    st.markdown(
+        """
+An independent data project on pesticide risk and minor crops in the EU.
+Built with **Python** (pandas, requests), **SQLite**, **Plotly** and **Streamlit**, using the EUROSTAT Statistics API.
+The full pipeline (download → database → validation → analysis → dashboard) is reproducible from the source code.
+        """
+    )
 
 st.divider()
 st.caption("Independent portfolio project – not affiliated with EPPO. Data: EUROSTAT.")
