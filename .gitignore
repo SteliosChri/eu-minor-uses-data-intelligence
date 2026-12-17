@@ -7,3 +7,6 @@ __pycache__/
 # Local databases, except the snapshot used by the online dashboard (~17 MB)
 data/processed/*.db
 !data/processed/mucf_eurostat.db
+
+.agents/
+.claude/
