@@ -1,5 +1,7 @@
 # EU Minor Uses – Data Intelligence
 
+[![tests](https://github.com/SteliosChri/eu-minor-uses-data-intelligence/actions/workflows/tests.yml/badge.svg)](https://github.com/SteliosChri/eu-minor-uses-data-intelligence/actions/workflows/tests.yml)
+
 A reproducible data pipeline and interactive dashboard on **pesticide risk** and **minor crops** in the EU,
 built on open **EUROSTAT** data. It explores questions relevant to minor-use coordination
 (e.g. the work of the EU Minor Uses Coordination Facility).
