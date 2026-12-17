@@ -45,6 +45,18 @@ def is_leaf(code, codes):
     prefix = code.rstrip("0")
     return not any(other != code and other.startswith(prefix) for other in codes)
 
+def style_chart(fig, height=450):
+    """Apply the shared look to a Plotly chart: font, white background, light grid."""
+    fig.update_layout(
+        font=FONT,
+        height=height,
+        margin=dict(l=0, r=0, t=10, b=0),
+        plot_bgcolor="white",
+        legend_title=None,
+    )
+    fig.update_xaxes(tickfont=dict(size=15), tickangle=0, showgrid=False)
+    fig.update_yaxes(tickfont=dict(size=15), gridcolor="#e5e5e5")
+    return fig
 
 st.set_page_config(page_title="EU Minor Uses – Data Intelligence", page_icon="🌱", layout="wide")
 
@@ -57,6 +69,22 @@ NAMES = pd.read_sql(
     "SELECT code, label FROM dimension_labels WHERE dataset_code = 'aei_hri' AND dimension = 'geo'",
     con,
 ).set_index("code")["label"]
+# --- Headline: the key message, computed from the data ---
+eu = pd.read_sql(
+    """
+    SELECT AVG(CASE WHEN year BETWEEN 2015 AND 2017 THEN value END) AS baseline,
+           MAX(CASE WHEN year = 2024 THEN value END)                AS latest
+    FROM fact_hri
+    WHERE geo = 'EU27_2020' AND subst_cat = 'HRI1'
+    """,
+    con,
+).iloc[0]
+eu_change = (eu["latest"] / eu["baseline"] - 1) * 100
+
+st.success(
+    f"**Key finding:** EU pesticide risk (HRI1) is **{eu_change:.0f}%** below its 2015–17 level in 2024, "
+    "beyond the Farm to Fork target of -50%. Progress differs widely between member states."
+)
 
 # --- Map: change in HRI1 per country (2024 vs 2015-2017 baseline) ---
 countries = pd.read_sql(
@@ -172,17 +200,12 @@ with tab_risk:
         annotation_position="bottom left",
         annotation_font=dict(size=15, color=GREY),
     )
+    style_chart(line)
     line.update_layout(
-        font=FONT,
-        height=450,
-        margin=dict(l=0, r=0, t=10, b=0),
         xaxis_title="Year",
         yaxis_title="Pesticide risk index (HRI1)<br><sup>2011–2013 average = 100</sup>",
         yaxis_range=[0, max(series["hri1"].max(), 100) * 1.1],
-        plot_bgcolor="white",
     )
-    line.update_xaxes(tickfont=dict(size=15), tickangle=0, showgrid=False)
-    line.update_yaxes(tickfont=dict(size=15), gridcolor="#e5e5e5")
     st.plotly_chart(line, config={"scrollZoom": False})
     st.caption("Lower values mean lower risk. Each country is indexed to its own 2011–2013 level.")
 
@@ -211,18 +234,12 @@ with tab_groups:
         color_discrete_map=GROUP_COLORS,
     )
     chart.update_traces(line=dict(width=3), hovertemplate="Year %{x}<br>Index: %{y:.0f}<extra></extra>")
+    style_chart(chart)
     chart.update_layout(
-        font=FONT,
-        height=450,
-        margin=dict(l=0, r=0, t=10, b=0),
         xaxis_title="Year",
         yaxis_title="Risk index by group<br><sup>2011–2013 average = 100</sup>",
-        legend_title=None,
         legend=dict(orientation="h", y=-0.25),
-        plot_bgcolor="white",
     )
-    chart.update_xaxes(tickfont=dict(size=15), tickangle=0, showgrid=False)
-    chart.update_yaxes(tickfont=dict(size=15), gridcolor="#e5e5e5")
     st.plotly_chart(chart, config={"scrollZoom": False})
     st.caption(
         "HRI1 weights sales by hazard: Group 1 ×1, Group 2 ×8, Group 3 ×16, Group 4 ×64. "
@@ -273,18 +290,14 @@ with tab_crops:
                 color_discrete_map={name: GREEN, "EU-27": "#b0b0b0"},
             )
             chart.update_traces(hovertemplate="%{y}<br>%{x:.2f}% of crop area<extra></extra>")
+            style_chart(chart, height=120 + 70 * len(specific))
             chart.update_layout(
-                font=FONT,
-                height=120 + 70 * len(specific),
-                margin=dict(l=0, r=0, t=10, b=0),
                 xaxis_title="Share of total crop area (%)",
                 yaxis_title=None,
-                legend_title=None,
                 legend=dict(orientation="h", y=-0.2),
-                plot_bgcolor="white",
             )
-            chart.update_xaxes(tickfont=dict(size=15), gridcolor="#e5e5e5")
-            chart.update_yaxes(tickfont=dict(size=15))
+            chart.update_xaxes(showgrid=True, gridcolor="#e5e5e5")
+            chart.update_yaxes(showgrid=False)
             st.plotly_chart(chart, config={"scrollZoom": False})
 
         st.caption(
