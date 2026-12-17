@@ -1,9 +1,10 @@
 """Load EUROSTAT datasets (EU-27 + EU27_2020) into the local SQLite database."""
 
 import sqlite3
-from datetime import datetime
 import sys
+from datetime import datetime
 from pathlib import Path
+
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -13,7 +14,6 @@ from src.eurostat_client import fetch_dataset
 
 DB_PATH = ROOT / "data" / "processed" / "mucf_eurostat.db"
 SCHEMA_PATH = ROOT / "sql" / "01_schema.sql"
-
 SINCE_YEAR = "2011"
 
 GEOS = [
@@ -30,56 +30,37 @@ DATASETS = {
     "aei_hri":          {"table": "fact_hri",             "dims": ["subst_cat", "unit", "geo"]},
 }
 
-def to_fact_rows(ds, dims):
-    """Keep only the columns of the fact table and turn 'time' into an integer year."""
-    df = ds.df.copy()
-    df["year"] = df["time"].astype(int)
-    return df[dims + ["year", "value", "status_flag"]]
 
 def fetch_by_country(code):
     """Fetch a dataset one country at a time (avoids the API size limit) and combine."""
-    frames = []
-    labels = {}
+    parts = [fetch_dataset(code, {"geo": geo, "sinceTimePeriod": SINCE_YEAR}) for geo in GEOS]
 
-    for geo in GEOS:
-        ds = fetch_dataset(code, {"geo": geo, "sinceTimePeriod": SINCE_YEAR})
-        frames.append(ds.df)
-        for dim, dim_labels in ds.dimension_labels.items():
-            labels.setdefault(dim, {}).update(dim_labels)
-
-    ds.df = pd.concat(frames, ignore_index=True)
-    ds.dimension_labels = labels
+    ds = parts[-1]
+    ds["df"] = pd.concat([p["df"] for p in parts], ignore_index=True)
+    for p in parts:
+        for dim, labels in p["labels"].items():
+            ds["labels"].setdefault(dim, {}).update(labels)
     return ds
 
-def load_facts(con, table, facts):
+
+def load_facts(con, table, df, dims):
     """Replace the content of a fact table with fresh rows."""
-    con.execute(f"DELETE FROM {table}")
-
+    facts = df.assign(year=df["time"].astype(int))[dims + ["year", "value", "status_flag"]]
     rows = facts.astype(object).where(facts.notna(), None).values.tolist()
-    columns = ", ".join(facts.columns)
+
+    con.execute(f"DELETE FROM {table}")
     placeholders = ", ".join(["?"] * len(facts.columns))
+    con.executemany(f"INSERT INTO {table} ({', '.join(facts.columns)}) VALUES ({placeholders})", rows)
+    return len(rows)
 
-    con.executemany(f"INSERT INTO {table} ({columns}) VALUES ({placeholders})", rows)
 
-def load_labels(con, ds):
+def load_labels(con, code, ds):
     """Store the code -> label lookups of one dataset."""
-    con.execute("DELETE FROM dimension_labels WHERE dataset_code = ?", (ds.dataset_code,))
-
-    rows = []
-    for dim, labels in ds.dimension_labels.items():
-        for code, label in labels.items():
-            rows.append((ds.dataset_code, dim, code, label))
+    con.execute("DELETE FROM dimension_labels WHERE dataset_code = ?", (code,))
+    rows = [(code, dim, c, label) for dim, labels in ds["labels"].items() for c, label in labels.items()]
     con.executemany("INSERT INTO dimension_labels VALUES (?, ?, ?, ?)", rows)
+    con.executemany("INSERT OR REPLACE INTO status_labels VALUES (?, ?)", ds["status_labels"].items())
 
-    con.executemany("INSERT OR REPLACE INTO status_labels VALUES (?, ?)", ds.status_labels.items())
-
-def log_dataset(con, ds, n_rows):
-    """Record which EUROSTAT version was loaded, when, and how many rows."""
-    fetched_at = datetime.now().isoformat(timespec="seconds")
-    con.execute(
-        "INSERT OR REPLACE INTO datasets VALUES (?, ?, ?, ?, ?)",
-        (ds.dataset_code, ds.title, ds.updated, fetched_at, n_rows),
-    )
 
 if __name__ == "__main__":
     con = sqlite3.connect(DB_PATH)
@@ -88,14 +69,18 @@ if __name__ == "__main__":
     for code, config in DATASETS.items():
         print(f"Fetching {code} ...")
         ds = fetch_by_country(code)
-        facts = to_fact_rows(ds, config["dims"])
 
-        load_facts(con, config["table"], facts)
-        load_labels(con, ds)
-        log_dataset(con, ds, len(facts))
+        n_rows = load_facts(con, config["table"], ds["df"], config["dims"])
+        load_labels(con, code, ds)
+
+        # Audit log: which EUROSTAT version was loaded, when, and how many rows
+        fetched_at = datetime.now().isoformat(timespec="seconds")
+        con.execute(
+            "INSERT OR REPLACE INTO datasets VALUES (?, ?, ?, ?, ?)",
+            (code, ds["title"], ds["updated"], fetched_at, n_rows),
+        )
         con.commit()
-
-        print(f"  -> {config['table']}: {len(facts)} rows")
+        print(f"  -> {config['table']}: {n_rows} rows")
 
     print("Done:", DB_PATH)
     con.close()

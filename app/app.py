@@ -32,12 +32,7 @@ GROUP_NAMES = {
     "GRP3": "Group 3 – candidates for substitution",
     "GRP4": "Group 4 – not approved",
 }
-GROUP_COLORS = {
-    "Group 1 – low-risk": "#2e9e5b",
-    "Group 2 – approved": "#6b7f99",
-    "Group 3 – candidates for substitution": "#e08a1e",
-    "Group 4 – not approved": "#c0392b",
-}
+GROUP_COLORS = dict(zip(GROUP_NAMES.values(), ["#2e9e5b", "#6b7f99", "#e08a1e", "#c0392b"]))
 
 
 def is_leaf(code, codes):
@@ -73,6 +68,7 @@ NAMES = pd.read_sql(
     "SELECT code, label FROM dimension_labels WHERE dataset_code = 'aei_hri' AND dimension = 'geo'",
     con,
 ).set_index("code")["label"]
+NAMES["EU27_2020"] = "European Union (EU-27)"
 
 # Most recent year with HRI1 data: computed from the data, never typed by hand
 LATEST = int(pd.read_sql(
@@ -86,21 +82,13 @@ st.markdown(
     """
     <style>
     .hero {
-        background: linear-gradient(135deg, #1b6b4a 0%, #2e9e5b 100%);
-        color: white;
-        padding: 1.6rem 2rem;
-        border-radius: 12px;
+        border-bottom: 3px solid #1b6b4a;
+        padding: 0.4rem 0 1rem 0;
         margin-bottom: 1rem;
     }
-    .hero-title { font-size: 2.2rem; font-weight: 700; line-height: 1.2; }
-    .hero-sub   { font-size: 1.05rem; margin-top: 0.4rem; color: #e8f3ec; }
-    .hero-meta  { font-size: 0.85rem; margin-top: 0.8rem; opacity: 0.85; }
-    /* KPI cards: containers created with key="kpi_..." get the stable class "st-key-kpi_..." */
-    div[class*="st-key-kpi"] {
-        background: #f3f6f4;
-        border-left: 5px solid #1b6b4a !important;
-        border-radius: 10px;
-    }
+    .hero-title { font-size: 2rem; font-weight: 700; line-height: 1.2; color: #1b6b4a; }
+    .hero-sub   { font-size: 1.05rem; margin-top: 0.4rem; color: #333333; }
+    .hero-meta  { font-size: 0.85rem; margin-top: 0.6rem; color: #6b6b6b; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -121,12 +109,13 @@ st.markdown(
 with st.sidebar:
     st.logo(str(Path(__file__).parent / "assets" / "logo.svg"), size="large")
     st.caption("Data intelligence on pesticide risk and minor crops in the EU.")
+    st.markdown('<div style="height: 9rem"></div>', unsafe_allow_html=True)  # push the picker down, level with the map
 
     options = ["EU27_2020"] + sorted(ISO3, key=lambda g: NAMES[g])
     picked = st.selectbox(
         ":material/search: Search country",
         options,
-        format_func=lambda g: "European Union (EU-27)" if g == "EU27_2020" else NAMES[g],
+        format_func=lambda g: NAMES[g],
         key="country",
         placeholder="Type a country name…",
     )
@@ -136,39 +125,32 @@ with st.sidebar:
     st.markdown(f"**Data:** EUROSTAT  \n**Data year:** {LATEST} (baseline 2015–17)  \n**Last update:** {last_update}")
     st.link_button("View code on GitHub", "https://github.com/SteliosChri/eu-minor-uses-data-intelligence")
 
-# --- Headline: the key message, computed from the data ---
-eu = pd.read_sql(
-    """
-    SELECT AVG(CASE WHEN year BETWEEN 2015 AND 2017 THEN value END) AS baseline,
-           MAX(CASE WHEN year = ? THEN value END)                   AS latest
-    FROM fact_hri
-    WHERE geo = 'EU27_2020' AND subst_cat = 'HRI1'
-    """,
-    con,
-    params=(LATEST,),
-).iloc[0]
-eu_change = (eu["latest"] / eu["baseline"] - 1) * 100
-
-target_status = "beyond" if eu_change <= -50 else "not yet at"
-st.success(
-    f"**Key finding:** EU pesticide risk (HRI1) is **{eu_change:.0f}%** compared with its 2015–17 level in {LATEST}, "
-    f"{target_status} the Farm to Fork target of -50%. Progress differs widely between member states."
-)
-
-# --- Map: change in HRI1 per country (latest year vs 2015-2017 baseline) ---
+# --- HRI1 change for the EU and every country: ONE query, reused everywhere below ---
 countries = pd.read_sql(
     """
     SELECT geo,
            AVG(CASE WHEN year BETWEEN 2015 AND 2017 THEN value END) AS baseline,
            MAX(CASE WHEN year = ? THEN value END)                   AS latest
     FROM fact_hri
-    WHERE subst_cat = 'HRI1' AND geo <> 'EU27_2020'
+    WHERE subst_cat = 'HRI1'
     GROUP BY geo
     """,
     con,
     params=(LATEST,),
-)
+).set_index("geo")
 countries["change_pct"] = (countries["latest"] / countries["baseline"] - 1) * 100
+eu = countries.loc["EU27_2020"]
+countries = countries.drop("EU27_2020").reset_index()
+eu_change = eu["change_pct"]
+
+# --- Headline: the key message, computed from the data ---
+target_status = "beyond" if eu_change <= -50 else "not yet at"
+st.success(
+    f"**Key finding:** EU pesticide risk (HRI1) is **{eu_change:.0f}%** compared with its 2015–17 level in {LATEST}, "
+    f"{target_status} the Farm to Fork target of -50%. Progress differs widely between member states."
+)
+
+# --- Map: change in HRI1 per country ---
 countries["iso3"] = countries["geo"].map(ISO3)
 countries["name"] = countries["geo"].map(NAMES)
 
@@ -203,61 +185,49 @@ with map_col:
 
 # --- Selected country (or the EU when nothing is selected) ---
 selected = picked
-name = "European Union (EU-27)" if selected == "EU27_2020" else NAMES[selected]
+name = NAMES[selected]
 
 with info_col:
     st.header(name)
 
     # Key figures for the selection (works for the EU and for any country)
-    key = pd.read_sql(
-        """
-        SELECT AVG(CASE WHEN year BETWEEN 2015 AND 2017 THEN value END) AS baseline,
-               MAX(CASE WHEN year = ? THEN value END)                   AS latest
-        FROM fact_hri
-        WHERE geo = ? AND subst_cat = 'HRI1'
-        """,
-        con,
-        params=(LATEST, selected),
-    ).iloc[0]
-    key_change = (key["latest"] / key["baseline"] - 1) * 100
+    key = eu if selected == "EU27_2020" else countries.set_index("geo").loc[selected]
+    key_change = key["change_pct"]
 
     k1, k2 = st.columns(2)
-    with k1.container(border=True, key="kpi_1"):
-        st.metric(
-            f"Change in HRI1 ({LATEST} vs 2015–17)",
-            f"{key_change:.0f}%",
-            delta=f"{key_change + 50:.0f} pts vs target",
-            delta_color="inverse",
-        )
-    with k2.container(border=True, key="kpi_2"):
-        st.metric("Farm to Fork target", "-50%", delta="by 2030", delta_color="off")
+    with k1.container(border=True):
+        st.metric(f"Change in HRI1 ({LATEST} vs 2015–17)", f"{key_change:.0f}%")
+        st.caption(f"{abs(key_change + 50):.0f} points {'beyond' if key_change <= -50 else 'short of'} the target")
+    with k2.container(border=True):
+        st.metric("Farm to Fork target", "-50%")
+        st.caption("Reduction to reach by 2030")
 
     # Second row: context among the 27 member states
     k3, k4 = st.columns(2)
     if selected == "EU27_2020":
         beyond = (countries["change_pct"].round(1) < -50).sum()
         best = countries.sort_values("change_pct").iloc[0]
-        with k3.container(border=True, key="kpi_3"):
+        with k3.container(border=True):
             st.metric("Member states beyond target", f"{beyond} of 27")
-        with k4.container(border=True, key="kpi_4"):
-            st.metric("Largest reduction", best["name"], delta=f"{best['change_pct']:.0f}%", delta_color="off")
+            st.caption("Change below -50%")
+        with k4.container(border=True):
+            st.metric("Largest reduction", best["name"])
+            st.caption(f"{best['change_pct']:.0f}% since 2015–17")
     else:
         rank = int(countries["change_pct"].rank().loc[countries["geo"] == selected].iloc[0])
-        with k3.container(border=True, key="kpi_5"):
-            st.metric("Rank among 27", f"{rank} of 27", delta="1 = largest reduction", delta_color="off")
-        with k4.container(border=True, key="kpi_6"):
-            st.metric(
-                "Compared with the EU",
-                f"{key_change - eu_change:+.0f} pts",
-                delta="vs EU change",
-                delta_color="off",
-            )
+        with k3.container(border=True):
+            st.metric("Rank among 27", f"{rank} of 27")
+            st.caption("1 = largest reduction")
+        with k4.container(border=True):
+            st.metric("Compared with the EU", f"{key_change - eu_change:+.0f} pts")
+            st.caption(f"EU change: {eu_change:.0f}%")
 
 
-    if selected == "EU27_2020":
-        st.caption("Showing the EU as a whole. Click a country on the map to see its own figures.")
-    else:
-        st.caption("Explore the sections below for the risk trend, substance groups and minor crops.")
+    st.caption(
+        "Showing the EU as a whole. Click a country on the map to see its own figures."
+        if selected == "EU27_2020"
+        else "Explore the sections below for the risk trend, substance groups and minor crops."
+    )
 
 # --- Section menu: real buttons (official Streamlit widget, styled by the theme) ---
 SECTIONS = ["📉 Risk trend", "🧪 Substance groups", "🌱 Minor crops", "ℹ️ About & data"]
@@ -274,17 +244,14 @@ if view == SECTIONS[0]:
     )
     series["year"] = series["year"].astype(str)
 
-    hri = series.set_index("year")["hri1"]
-    baseline = hri[["2015", "2016", "2017"]].mean()
-    latest = hri[str(LATEST)]
-    change = (latest / baseline - 1) * 100
+    baseline, latest, change = key["baseline"], key["latest"], key["change_pct"]
 
     col1, col2, col3 = st.columns(3)
-    with col1.container(border=True, key="kpi_7"):
+    with col1.container(border=True):
         st.metric("Baseline 2015–17", f"{baseline:.0f}")
-    with col2.container(border=True, key="kpi_8"):
+    with col2.container(border=True):
         st.metric(f"HRI1 {LATEST}", f"{latest:.0f}")
-    with col3.container(border=True, key="kpi_9"):
+    with col3.container(border=True):
         st.metric("Change vs baseline", f"{change:.0f}%")
 
     if change <= -50:
