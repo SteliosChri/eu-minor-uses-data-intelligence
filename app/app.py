@@ -106,12 +106,27 @@ name = NAMES[selected]
 
 with info_col:
     st.header(name)
+
+    # Key figures for the selection (works for the EU and for any country)
+    key = pd.read_sql(
+        """
+        SELECT AVG(CASE WHEN year BETWEEN 2015 AND 2017 THEN value END) AS baseline,
+               MAX(CASE WHEN year = 2024 THEN value END)                AS latest
+        FROM fact_hri
+        WHERE geo = ? AND subst_cat = 'HRI1'
+        """,
+        con,
+        params=(selected,),
+    ).iloc[0]
+    key_change = (key["latest"] / key["baseline"] - 1) * 100
+
+    st.metric("Change in HRI1 (2024 vs 2015–17)", f"{key_change:.0f}%")
+    st.metric("Farm to Fork target", "-50%")
+
     if selected == "EU27_2020":
-        st.write("Showing the **EU as a whole**. Click a country on the map to see its own figures.")
+        st.caption("Showing the EU as a whole. Click a country on the map to see its own figures.")
     else:
-        row = countries.set_index("geo").loc[selected]
-        st.metric("Change in HRI1 (2024 vs 2015–17)", f"{row['change_pct']:.0f}%")
-        st.write("Explore the tabs below for the risk trend, substance groups and minor crops.")
+        st.caption("Explore the tabs below for the risk trend, substance groups and minor crops.")
 
 tab_risk, tab_groups, tab_crops, tab_about = st.tabs(
     ["📉 Risk trend", "🧪 Substance groups", "🌱 Minor crops", "ℹ️ About & data"]
