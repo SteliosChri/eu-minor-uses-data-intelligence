@@ -59,20 +59,25 @@ def style_chart(fig, height=450):
     fig.update_yaxes(tickfont=dict(size=15), gridcolor="#e5e5e5")
     return fig
 
+
 def on_map_click():
     """When a country is clicked on the map, write it into the country picker (one source of truth)."""
     points = st.session_state["map"]["selection"]["points"]
     st.session_state["country"] = GEO_FROM_ISO3[points[0]["location"]] if points else "EU27_2020"
-    
+
+
 st.set_page_config(page_title="EU Minor Uses – Data Intelligence", page_icon="🌱", layout="wide")
-
-
 
 con = sqlite3.connect(DB_PATH)
 NAMES = pd.read_sql(
     "SELECT code, label FROM dimension_labels WHERE dataset_code = 'aei_hri' AND dimension = 'geo'",
     con,
 ).set_index("code")["label"]
+
+# Most recent year with HRI1 data: computed from the data, never typed by hand
+LATEST = int(pd.read_sql(
+    "SELECT MAX(year) AS y FROM fact_hri WHERE subst_cat = 'HRI1' AND value IS NOT NULL", con
+)["y"][0])
 
 # --- Header banner (own HTML/CSS: we define the classes, so Streamlit updates cannot break it) ---
 last_update = pd.read_sql("SELECT MAX(updated) AS d FROM datasets", con)["d"][0][:10]
@@ -128,39 +133,42 @@ with st.sidebar:
     st.caption("Type to search, or click a country on the map.")
 
     st.divider()
-    st.markdown(f"**Data:** EUROSTAT  \n**Last update:** {last_update}")
+    st.markdown(f"**Data:** EUROSTAT  \n**Data year:** {LATEST} (baseline 2015–17)  \n**Last update:** {last_update}")
     st.link_button("View code on GitHub", "https://github.com/SteliosChri/eu-minor-uses-data-intelligence")
 
 # --- Headline: the key message, computed from the data ---
 eu = pd.read_sql(
     """
     SELECT AVG(CASE WHEN year BETWEEN 2015 AND 2017 THEN value END) AS baseline,
-           MAX(CASE WHEN year = 2024 THEN value END)                AS latest
+           MAX(CASE WHEN year = ? THEN value END)                   AS latest
     FROM fact_hri
     WHERE geo = 'EU27_2020' AND subst_cat = 'HRI1'
     """,
     con,
+    params=(LATEST,),
 ).iloc[0]
 eu_change = (eu["latest"] / eu["baseline"] - 1) * 100
 
+target_status = "beyond" if eu_change <= -50 else "not yet at"
 st.success(
-    f"**Key finding:** EU pesticide risk (HRI1) is **{eu_change:.0f}%** below its 2015–17 level in 2024, "
-    "beyond the Farm to Fork target of -50%. Progress differs widely between member states."
+    f"**Key finding:** EU pesticide risk (HRI1) is **{eu_change:.0f}%** compared with its 2015–17 level in {LATEST}, "
+    f"{target_status} the Farm to Fork target of -50%. Progress differs widely between member states."
 )
 
-# --- Map: change in HRI1 per country (2024 vs 2015-2017 baseline) ---
+# --- Map: change in HRI1 per country (latest year vs 2015-2017 baseline) ---
 countries = pd.read_sql(
     """
     SELECT geo,
            AVG(CASE WHEN year BETWEEN 2015 AND 2017 THEN value END) AS baseline,
-           MAX(CASE WHEN year = 2024 THEN value END)                AS hri1_2024
+           MAX(CASE WHEN year = ? THEN value END)                   AS latest
     FROM fact_hri
     WHERE subst_cat = 'HRI1' AND geo <> 'EU27_2020'
     GROUP BY geo
     """,
     con,
+    params=(LATEST,),
 )
-countries["change_pct"] = (countries["hri1_2024"] / countries["baseline"] - 1) * 100
+countries["change_pct"] = (countries["latest"] / countries["baseline"] - 1) * 100
 countries["iso3"] = countries["geo"].map(ISO3)
 countries["name"] = countries["geo"].map(NAMES)
 
@@ -186,12 +194,12 @@ fig.update_layout(
     font=FONT,
     height=550,
     margin=dict(l=0, r=0, t=0, b=0),
-    coloraxis_colorbar=dict(title="Change in HRI1<br>vs 2015–17", ticksuffix="%"),
+    coloraxis_colorbar=dict(title=f"Change in HRI1<br>{LATEST} vs 2015–17", ticksuffix="%"),
 )
 map_col, info_col = st.columns([3, 2])
 
 with map_col:
-    event =st.plotly_chart(fig, key="map", on_select=on_map_click, selection_mode="points", config={"scrollZoom": False})
+    st.plotly_chart(fig, key="map", on_select=on_map_click, selection_mode="points", config={"scrollZoom": False})
 
 # --- Selected country (or the EU when nothing is selected) ---
 selected = picked
@@ -204,19 +212,19 @@ with info_col:
     key = pd.read_sql(
         """
         SELECT AVG(CASE WHEN year BETWEEN 2015 AND 2017 THEN value END) AS baseline,
-               MAX(CASE WHEN year = 2024 THEN value END)                AS latest
+               MAX(CASE WHEN year = ? THEN value END)                   AS latest
         FROM fact_hri
         WHERE geo = ? AND subst_cat = 'HRI1'
         """,
         con,
-        params=(selected,),
+        params=(LATEST, selected),
     ).iloc[0]
     key_change = (key["latest"] / key["baseline"] - 1) * 100
 
     k1, k2 = st.columns(2)
     with k1.container(border=True, key="kpi_1"):
         st.metric(
-            "Change in HRI1 (2024 vs 2015–17)",
+            f"Change in HRI1 ({LATEST} vs 2015–17)",
             f"{key_change:.0f}%",
             delta=f"{key_change + 50:.0f} pts vs target",
             delta_color="inverse",
@@ -249,7 +257,7 @@ with info_col:
     if selected == "EU27_2020":
         st.caption("Showing the EU as a whole. Click a country on the map to see its own figures.")
     else:
-        st.caption("Explore the tabs below for the risk trend, substance groups and minor crops.")
+        st.caption("Explore the sections below for the risk trend, substance groups and minor crops.")
 
 # --- Section menu: real buttons (official Streamlit widget, styled by the theme) ---
 SECTIONS = ["📉 Risk trend", "🧪 Substance groups", "🌱 Minor crops", "ℹ️ About & data"]
@@ -268,14 +276,14 @@ if view == SECTIONS[0]:
 
     hri = series.set_index("year")["hri1"]
     baseline = hri[["2015", "2016", "2017"]].mean()
-    latest = hri["2024"]
+    latest = hri[str(LATEST)]
     change = (latest / baseline - 1) * 100
 
     col1, col2, col3 = st.columns(3)
     with col1.container(border=True, key="kpi_7"):
         st.metric("Baseline 2015–17", f"{baseline:.0f}")
     with col2.container(border=True, key="kpi_8"):
-        st.metric("HRI1 2024", f"{latest:.0f}")
+        st.metric(f"HRI1 {LATEST}", f"{latest:.0f}")
     with col3.container(border=True, key="kpi_9"):
         st.metric("Change vs baseline", f"{change:.0f}%")
 
@@ -363,9 +371,10 @@ elif view == SECTIONS[2]:
               ON  l.dataset_code = 'apro_cpsh1'
               AND l.dimension = 'crops'
               AND l.code = f.crops
-            WHERE f.geo <> 'EU27_2020' AND f.strucpro = 'AR_THS_HA' AND f.year = 2024
+            WHERE f.geo <> 'EU27_2020' AND f.strucpro = 'AR_THS_HA' AND f.year = ?
             """,
             con,
+            params=(LATEST,),
         )
         crops = crops[crops["crops"].str.fullmatch(r"[A-Z]\d{4}")]
         codes = set(crops["crops"])
@@ -382,7 +391,7 @@ elif view == SECTIONS[2]:
         specific["ratio"] = specific[name] / specific["EU-27"]
         specific = specific.sort_values("ratio")
 
-        st.subheader(f"Crops that are major in {name} but minor in the EU (2024)")
+        st.subheader(f"Crops that are major in {name} but minor in the EU ({LATEST})")
         if specific.empty:
             st.info(f"No crop covers at least 1% of the area in {name} while covering less than 1% in the EU.")
         else:
@@ -407,7 +416,7 @@ elif view == SECTIONS[2]:
         st.caption(
             "Leaf crop codes only (no double counting); EU = sum of the 27 member states. "
             "Thresholds (≥1% nationally, <1% in the EU) are an analytical choice, not the regulatory definition of minor crops. "
-            "2024 areas may be estimates. Source: EUROSTAT (apro_cpsh1)."
+            f"{LATEST} areas may be estimates. Source: EUROSTAT (apro_cpsh1)."
         )
 
 # --- Tab 4: about & data ---
