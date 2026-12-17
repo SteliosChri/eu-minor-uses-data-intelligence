@@ -54,3 +54,14 @@ CREATE TABLE IF NOT EXISTS fact_hri (
     status_flag  TEXT,
     PRIMARY KEY (subst_cat, unit, geo, year)
 );
+-- Facts: pesticide use by crop (aei_pestuse), kg of active substance / ha treated
+CREATE TABLE IF NOT EXISTS fact_pesticide_use (
+    crops        TEXT    NOT NULL,
+    pesticid     TEXT    NOT NULL,
+    unit         TEXT    NOT NULL,
+    geo          TEXT    NOT NULL,
+    year         INTEGER NOT NULL,
+    value        REAL,
+    status_flag  TEXT,
+    PRIMARY KEY (crops, pesticid, unit, geo, year)
+);

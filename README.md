@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/SteliosChri/eu-minor-uses-data-intelligence/actions/workflows/tests.yml/badge.svg)](https://github.com/SteliosChri/eu-minor-uses-data-intelligence/actions/workflows/tests.yml)
 
-A reproducible data pipeline and interactive dashboard on **pesticide risk** and **minor crops** in the EU,
+A reproducible data pipeline and interactive dashboard on **pesticide risk**, **pesticide use** and **minor crops** in the EU,
 built on open **EUROSTAT** data. It explores questions relevant to minor-use coordination
 (e.g. the work of the EU Minor Uses Coordination Facility).
 
@@ -21,6 +21,12 @@ built on open **EUROSTAT** data. It explores questions relevant to minor-use coo
 4. **Crops that are major nationally can be minor at EU level.** In Greece, cotton covers 8.6% of the crop area
    vs 0.3% in the EU (×31), followed by table olives and dry pulses – small markets at EU level, at higher risk of
    lacking authorised plant protection products.
+5. **Vineyards and orchards are treated far more intensively than cereals.** In the national pesticide use surveys,
+   the median member state uses 26 kg of active substance per hectare on wine grapes and 11 kg on apples, against
+   0.6 kg on cereals. The surveys cover each country's own selection of crops: of the five Greek crops above,
+   only cotton is surveyed on its own.
+
+![Pesticide use per hectare by crop](outputs/figures/pesticide_use_per_ha.png)
 
 ![HRI1 by group of active substances](outputs/figures/hri1_eu_groups.png)
 
@@ -32,6 +38,7 @@ A Streamlit app with a clickable EU map. Pick a country on the map or in the sea
 |---|---|
 | Risk trend | HRI1 over time, compared with other countries, since 2011 or since 2015 |
 | Substance groups | HRI1 by group of active substances (EU level, as published by EUROSTAT) |
+| Pesticide use | Kg of active substance per hectare by crop and group of products, for each survey year |
 | Minor crops | Crops that are major in the selected country but minor in the EU |
 | About & data | Data sources and update dates (live from the audit log), method and caveats |
 
@@ -66,8 +73,8 @@ python -m pytest                       # runs the unit tests (no internet needed
 ├── app/app.py                      # Streamlit dashboard
 ├── notebooks/
 │   ├── 01_explore_eurostat.ipynb   # Live test of the EUROSTAT client
-│   ├── 02_validation.ipynb         # Completeness, coverage, confidentiality, consistency checks
-│   └── 03_analysis.ipynb           # HRI1 trends, substance groups, countries, minor crops
+│   ├── 02_validation.ipynb         # Completeness, coverage, survey years, confidentiality, consistency checks
+│   └── 03_analysis.ipynb           # HRI1 trends, substance groups, countries, minor crops, pesticide use
 ├── outputs/figures/                # Charts used in this README
 ├── scripts/
 │   └── 01_ingest_eurostat.py       # Ingestion pipeline
@@ -82,11 +89,14 @@ python -m pytest                       # runs the unit tests (no internet needed
 |---|---|
 | `aei_hri` | Harmonised Risk Indicator 1, 2011–2024 |
 | `aei_fm_salpest09` | Pesticide sales (kg of active substance), 2011–2024 |
+| `aei_pestuse` | Pesticide use by crop (kg of active substance), national surveys 2011–2024 |
 | `apro_cpsh1` | Crop area and production, 2011 onwards |
 
 - HRI1 is indexed to each country's **own** 2011–2013 level, so it compares trends, not absolute risk, between countries.
 - The breakdown by group of substances is published only for the EU as a whole.
 - About 24% of pesticide sales values are confidential; they are stored as missing, never as zero.
+- Pesticide use comes from national surveys: each country picks its crops and years (mostly every 5 years), and there is
+  no EU total. Use per hectare = kg of active substance / crop area of the same year (`apro_cpsh1`).
 - Minor-crop thresholds (≥1% nationally, <1% in the EU) are an analytical choice, not the regulatory definition.
 - Recent crop areas are often estimates (flag `e`) and may be revised.
 

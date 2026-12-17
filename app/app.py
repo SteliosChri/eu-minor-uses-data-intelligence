@@ -1,4 +1,4 @@
-"""Streamlit dashboard: EU pesticide risk and minor crops (EUROSTAT data)."""
+"""Streamlit dashboard: EU pesticide risk, pesticide use and minor crops (EUROSTAT data)."""
 
 import sqlite3
 from pathlib import Path
@@ -26,6 +26,7 @@ GROUP_NAMES = {
     "GRP4": "Group 4 – not approved",
 }
 GROUP_COLORS = dict(zip(GROUP_NAMES.values(), ["#2e9e5b", "#6b7f99", "#e08a1e", "#c0392b"]))
+USE_COLORS = {"Fungicides": "#2b6f9e", "Herbicides": "#c9a227", "Insecticides": "#b5523b", "Other": "#a0a0a0"}
 
 
 def style_chart(fig, height=450):
@@ -106,7 +107,7 @@ st.markdown(
           <path d="M18 42 L38 22" stroke="#1b6b4a" stroke-width="3" stroke-linecap="round"/></svg>
         <div class="hero-title">EU Minor Uses – Data Intelligence</div>
       </div>
-      <div class="hero-sub">Pesticide risk trends and minor crops in the EU, based on open EUROSTAT data.</div>
+      <div class="hero-sub">Pesticide risk, pesticide use and minor crops in the EU, based on open EUROSTAT data.</div>
     </div>
     <div class="kicker">Key finding</div>
     <div class="finding-head">EU pesticide risk is down <span>{abs(eu_change):.0f}%</span> since 2015–17</div>
@@ -166,10 +167,10 @@ with info_col:
         with k4.container(border=True):
             st.metric("Compared with the EU", f"{change - eu_change:+.0f} pts")
             st.caption(f"EU change: {eu_change:.0f}%")
-        st.caption("Explore the sections below for the risk trend, substance groups and minor crops.")
+        st.caption("Explore the sections below for the risk trend, substance groups, pesticide use and minor crops.")
 
 # --- Sections ---
-SECTIONS = ["📉 Risk trend", "🧪 Substance groups", "🌱 Minor crops", "ℹ️ About & data"]
+SECTIONS = ["📉 Risk trend", "🧪 Substance groups", "💧 Pesticide use", "🌱 Minor crops", "ℹ️ About & data"]
 view = st.segmented_control("Section", SECTIONS, default=SECTIONS[0], label_visibility="collapsed") or SECTIONS[0]
 
 if view == SECTIONS[0]:
@@ -239,6 +240,65 @@ elif view == SECTIONS[1]:
                "Source: EUROSTAT (aei_hri).")
 
 elif view == SECTIONS[2]:
+    # Kg of active substance per crop and group, divided by the crop area of the same year (apro_cpsh1).
+    # Cotton is "cotton seed" (I1150) in pesticide use but "cotton fibre" (I2300) in crop areas.
+    use = pd.read_sql(
+        """
+        SELECT u.geo, u.year, l.label AS crop, u.pesticid, u.value / (a.value * 1000) AS kg_per_ha
+        FROM fact_pesticide_use AS u
+        JOIN dimension_labels AS l
+          ON l.dataset_code = 'aei_pestuse' AND l.dimension = 'crops' AND l.code = u.crops
+        JOIN fact_crop_production AS a
+          ON  a.geo = u.geo AND a.year = u.year AND a.strucpro = 'AR_THS_HA' AND a.value > 0
+          AND a.crops = CASE u.crops WHEN 'I1150' THEN 'I2300' ELSE u.crops END
+        WHERE u.unit = 'KG' AND u.pesticid IN ('F', 'H', 'I', 'M', 'PGR', 'ZR') AND u.value IS NOT NULL
+        """,
+        con,
+    )
+    use["group"] = use["pesticid"].map({"F": "Fungicides", "H": "Herbicides", "I": "Insecticides"}).fillna("Other")
+
+    if selected == "EU27_2020":
+        # No EU total exists: take each country's latest survey and the median over countries per crop
+        latest = use[use["year"] == use.groupby("geo")["year"].transform("max")]
+        per_country = latest.groupby(["geo", "crop"])["kg_per_ha"].sum()
+        typical = per_country.groupby("crop").agg(["median", "size"])
+        typical = typical[typical["size"] >= 5].sort_values("median").reset_index()
+
+        st.subheader("Active substance per hectare in a typical member state")
+        st.markdown("Median over the member states that surveyed the crop (at least 5), using each country's "
+                    "most recent survey. EUROSTAT publishes no EU total for pesticide use. "
+                    "**Select a country** to see its own figures by group of products.")
+        chart = px.bar(typical, x="median", y="crop", orientation="h", color_discrete_sequence=[GREEN],
+                       custom_data=["size"])
+        chart.update_traces(hovertemplate="%{y}<br>%{x:.1f} kg/ha (median of %{customdata[0]} countries)"
+                                          "<extra></extra>")
+        style_chart(chart, height=120 + 32 * len(typical))
+    else:
+        country = use[use["geo"] == selected]
+        years = sorted(country["year"].unique())
+        year = st.pills("Survey year", years, default=years[-1]) or years[-1]
+        data = country[country["year"] == year].groupby(["crop", "group"], as_index=False)["kg_per_ha"].sum()
+        top = data.groupby("crop")["kg_per_ha"].sum().nlargest(15).index
+        data = data[data["crop"].isin(top)]
+
+        st.subheader(f"Active substance per hectare in {name} ({year} survey)")
+        st.markdown("Up to 15 crops with the highest use. Each country surveys its own selection of crops "
+                    "every few years: **a missing crop was not surveyed**, which does not mean zero use. "
+                    "Confidential values are left out, so some bars are lower bounds.")
+        chart = px.bar(data, x="kg_per_ha", y="crop", color="group", orientation="h",
+                       color_discrete_map=USE_COLORS, category_orders={"group": list(USE_COLORS)})
+        chart.update_traces(hovertemplate="%{y}<br>%{fullData.name}: %{x:.2f} kg/ha<extra></extra>")
+        style_chart(chart, height=150 + 32 * len(top))
+        chart.update_layout(legend=dict(orientation="h", x=0, y=1, yanchor="bottom"))
+
+    chart.update_traces(marker_line_color="white", marker_line_width=1)
+    chart.update_layout(xaxis_title="kg of active substance per hectare per year", yaxis_title=None)
+    chart.update_xaxes(showgrid=True, gridcolor="#e5e5e5")
+    chart.update_yaxes(showgrid=False, categoryorder="total ascending")
+    st.plotly_chart(chart, config={"scrollZoom": False})
+    st.caption("Source: EUROSTAT (aei_pestuse for kg of active substance, apro_cpsh1 for crop area).")
+
+elif view == SECTIONS[3]:
     if selected == "EU27_2020":
         st.info("Select a country on the map to see crops that are **major there but minor in the EU** as a whole.")
     else:
@@ -313,6 +373,9 @@ else:
   **own** 2011–2013 average (= 100), so the indicator compares **trends**, not absolute risk levels, between countries.
 - The **Farm to Fork target** (-50% by 2030) is measured against the **2015–2017** average.
 - The breakdown of HRI1 **by group of substances** is published by EUROSTAT **only for the EU as a whole**.
+- **Pesticide use** (kg of active substance per crop) comes from national surveys: each country chooses its crops and
+  surveys them every few years, so years and crops differ between countries and there is no EU total.
+  Use per hectare = kg of active substance / crop area of the same year (`apro_cpsh1`).
 - About **24%** of pesticide sales values are **confidential** and stored as missing (never as zero).
   EUROSTAT does not publish an EU total for pesticide sales.
 - **Minor crops:** only leaf crop codes are used (no double counting); the EU figure is the sum of the 27 member states.
@@ -324,7 +387,7 @@ else:
     st.subheader("About this project")
     st.markdown(
         """
-An independent data project on pesticide risk and minor crops in the EU.
+An independent data project on pesticide risk, pesticide use and minor crops in the EU.
 Built with **Python** (pandas, requests), **SQLite**, **Plotly** and **Streamlit**, using the EUROSTAT Statistics API.
 The full pipeline (download → database → validation → analysis → dashboard) is reproducible from the source code.
         """
@@ -335,10 +398,10 @@ st.markdown(
     f"""
     <div class="footer">
       <div><b>About</b><br>
-        Independent portfolio project on pesticide risk and minor crops in the EU.
+        Independent portfolio project on pesticide risk, pesticide use and minor crops in the EU.
         Not affiliated with EPPO or EUROSTAT.</div>
       <div><b>Data</b><br>
-        <a href="https://ec.europa.eu/eurostat" target="_blank">EUROSTAT</a> (aei_hri, aei_fm_salpest09, apro_cpsh1),
+        <a href="https://ec.europa.eu/eurostat" target="_blank">EUROSTAT</a> (aei_hri, aei_fm_salpest09, aei_pestuse, apro_cpsh1),
         reused under its open data policy.<br>
         Data year {LATEST} (baseline 2015–17) · last update {last_update}</div>
       <div><b>Code</b><br>

@@ -27,6 +27,7 @@ DATASETS = {
     "aei_fm_salpest09": ("fact_pesticide_sales", ["pesticid", "unit", "geo"]),
     "apro_cpsh1":       ("fact_crop_production", ["crops", "strucpro", "geo"]),
     "aei_hri":          ("fact_hri",             ["subst_cat", "unit", "geo"]),
+    "aei_pestuse":      ("fact_pesticide_use",   ["crops", "pesticid", "unit", "geo"]),
 }
 
 con = sqlite3.connect(DB_PATH)
@@ -34,11 +35,14 @@ con.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
 
 for code, (table, dims) in DATASETS.items():
     print(f"Fetching {code} ...")
+    # Pesticide use has no EU aggregate: the API refuses the request for EU27_2020
+    geos = GEOS[1:] if code == "aei_pestuse" else GEOS
     # One request per country: a single request for all countries exceeds the API size limit
-    parts = [fetch_dataset(code, {"geo": geo, "sinceTimePeriod": "2011"}) for geo in GEOS]
+    parts = [fetch_dataset(code, {"geo": geo, "sinceTimePeriod": "2011"}) for geo in geos]
     df = pd.concat([p["df"] for p in parts], ignore_index=True)
-    labels = {}
+    labels, flags = {}, {}
     for p in parts:
+        flags.update(p["status_labels"])
         for dim, dim_labels in p["labels"].items():
             labels.setdefault(dim, {}).update(dim_labels)
 
@@ -52,7 +56,7 @@ for code, (table, dims) in DATASETS.items():
     con.execute("DELETE FROM dimension_labels WHERE dataset_code = ?", (code,))
     con.executemany("INSERT INTO dimension_labels VALUES (?, ?, ?, ?)",
                     [(code, dim, c, label) for dim, dim_labels in labels.items() for c, label in dim_labels.items()])
-    con.executemany("INSERT OR REPLACE INTO status_labels VALUES (?, ?)", parts[-1]["status_labels"].items())
+    con.executemany("INSERT OR REPLACE INTO status_labels VALUES (?, ?)", flags.items())
 
     # Audit log: which EUROSTAT version was loaded, when, and how many rows
     con.execute("INSERT OR REPLACE INTO datasets VALUES (?, ?, ?, ?, ?)",
