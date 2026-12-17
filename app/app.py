@@ -178,11 +178,15 @@ fig.update_geos(
     showcountries=True,
     countrycolor="white",
 )
+fig.update_traces(
+    hovertemplate="<b>%{hovertext}</b><br>Change in HRI1: %{z:.0f}%<extra></extra>",
+    marker_line_color="white",
+)
 fig.update_layout(
     font=FONT,
     height=550,
     margin=dict(l=0, r=0, t=0, b=0),
-    coloraxis_colorbar=dict(title="Change in HRI1<br>vs 2015–17 (%)"),
+    coloraxis_colorbar=dict(title="Change in HRI1<br>vs 2015–17", ticksuffix="%"),
 )
 map_col, info_col = st.columns([3, 2])
 
