@@ -88,11 +88,11 @@ st.markdown(
     }
     .hero-title { font-size: 2rem; font-weight: 700; line-height: 1.2; color: #1b6b4a; }
     .hero-sub   { font-size: 1.05rem; margin-top: 0.4rem; color: #333333; }
-    .hero-meta  { font-size: 0.95rem; margin-top: 0.6rem; color: #333333; }
-    .finding { background: #e8f3ec; border-left: 6px solid #1b6b4a; padding: 1rem 1.4rem; margin: 0.5rem 0 1rem 0; }
-    .finding-num { font-size: 2.6rem; font-weight: 700; color: #1b6b4a; line-height: 1.1; }
-    .finding-text { font-size: 1.1rem; color: #1a1a1a; margin-top: 0.3rem; }
-    .st-key-sidebar_bottom { position: fixed; bottom: 1.5rem; width: 15rem; }
+    .kicker { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #1b6b4a; margin-top: 0.6rem; }
+    .finding-head { font-size: 1.9rem; font-weight: 700; line-height: 1.25; color: #1a1a1a; max-width: 48rem; margin-top: 0.3rem; }
+    .finding-head span { color: #1b6b4a; }
+    .finding-sub { font-size: 1.05rem; color: #4a4a4a; max-width: 48rem; margin: 0.4rem 0 1.4rem 0; }
+    @media (min-height: 760px) { .st-key-sidebar_bottom { position: fixed; bottom: 1.5rem; width: 15rem; } }
     </style>
     """,
     unsafe_allow_html=True,
@@ -102,8 +102,6 @@ st.markdown(
     <div class="hero">
       <div class="hero-title">EU Minor Uses – Data Intelligence</div>
       <div class="hero-sub">Pesticide risk trends and minor crops in the EU, based on open EUROSTAT data.</div>
-      <div class="hero-meta">Click a country on the map to explore it · double-click an empty area to return to the EU
-        · Data updated by EUROSTAT: {last_update}</div>
     </div>
     """,
     unsafe_allow_html=True,
@@ -148,15 +146,14 @@ eu = countries.loc["EU27_2020"]
 countries = countries.drop("EU27_2020").reset_index()
 eu_change = eu["change_pct"]
 
-# --- Headline: the key message, computed from the data ---
-target_status = "beyond" if eu_change <= -50 else "not yet at"
+# --- Headline: the key message, computed from the data, written as a plain sentence ---
+target_text = "already past" if eu_change <= -50 else "still short of"
 st.markdown(
     f"""
-    <div class="finding">
-      <div class="finding-num">{eu_change:.0f}% pesticide risk in the EU</div>
-      <div class="finding-text">HRI1 in {LATEST} compared with 2015–17: {target_status} the Farm to Fork target of -50%.
-        Progress differs widely between member states.</div>
-    </div>
+    <div class="kicker">Key finding</div>
+    <div class="finding-head">EU pesticide risk is down <span>{abs(eu_change):.0f}%</span> since 2015–17</div>
+    <div class="finding-sub">{target_text.capitalize()} the Farm to Fork target of 50% ({LATEST} data).
+      Some member states are far ahead, others have barely moved.</div>
     """,
     unsafe_allow_html=True,
 )
@@ -192,6 +189,7 @@ fig.update_layout(
 map_col, info_col = st.columns([3, 2])
 
 with map_col:
+    st.caption(":material/touch_app: Click a country to see its figures. Double-click an empty spot to go back to the EU.")
     st.plotly_chart(fig, key="map", on_select=on_map_click, selection_mode="points", config={"scrollZoom": False})
 
 # --- Selected country (or the EU when nothing is selected) ---
