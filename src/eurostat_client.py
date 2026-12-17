@@ -14,28 +14,25 @@ def fetch_dataset(code, params=None):
     return parse_jsonstat(response.json())
 
 
-def decode_index(cell, dim_codes):
-    """Turn a cell number into one code per dimension (the last dimension changes fastest)."""
-    coords = []
-    for codes in reversed(dim_codes):
-        cell, position = divmod(cell, len(codes))
-        coords.insert(0, codes[position])
-    return coords
-
-
 def parse_jsonstat(payload):
-    """Turn a JSON-stat payload into a dict: a tidy table plus its labels."""
+    """Turn a JSON-stat payload into a dict: a tidy table plus its labels.
+
+    Kept separate from fetch_dataset so the tests can run on a small payload without internet.
+    """
     dims = payload["id"]
     categories = [payload["dimension"][d]["category"] for d in dims]
     dim_codes = [sorted(c["index"], key=c["index"].get) for c in categories]
-
     values = payload.get("value", {})
     statuses = payload.get("status", {})
 
     # Keep every cell that has a value OR a flag: confidential cells have only a flag
     rows = []
     for cell in sorted({int(k) for k in values} | {int(k) for k in statuses}):
-        row = dict(zip(dims, decode_index(cell, dim_codes)))
+        # The cell number encodes one position per dimension; the last dimension changes fastest
+        row, rest = {}, cell
+        for dim, codes in reversed(list(zip(dims, dim_codes))):
+            rest, position = divmod(rest, len(codes))
+            row[dim] = codes[position]
         row["value"] = values.get(str(cell))
         row["status_flag"] = statuses.get(str(cell))
         rows.append(row)

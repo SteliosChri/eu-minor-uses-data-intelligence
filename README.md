@@ -26,11 +26,11 @@ built on open **EUROSTAT** data. It explores questions relevant to minor-use coo
 
 ## Interactive dashboard
 
-A Streamlit app with a clickable EU map. Selecting a country updates every section:
+A Streamlit app with a clickable EU map. Pick a country on the map or in the search box; every section follows it:
 
 | Tab | Content |
 |---|---|
-| Risk trend | HRI1 over time, key figures and distance to the Farm to Fork target |
+| Risk trend | HRI1 over time, compared with other countries, since 2011 or since 2015 |
 | Substance groups | HRI1 by group of active substances (EU level, as published by EUROSTAT) |
 | Minor crops | Crops that are major in the selected country but minor in the EU |
 | About & data | Data sources and update dates (live from the audit log), method and caveats |
@@ -70,7 +70,6 @@ python -m pytest                       # runs the unit tests (no internet needed
 │   └── 03_analysis.ipynb           # HRI1 trends, substance groups, countries, minor crops
 ├── outputs/figures/                # Charts used in this README
 ├── scripts/
-│   ├── 00_test_eurostat_api.py     # API smoke test
 │   └── 01_ingest_eurostat.py       # Ingestion pipeline
 ├── sql/01_schema.sql               # Database schema
 ├── tests/test_eurostat_client.py   # Unit tests for the JSON-stat parser

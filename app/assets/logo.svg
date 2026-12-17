@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 250 60">
-  <rect x="0" y="0" width="60" height="60" rx="14" fill="#1b6b4a"/>
-  <path d="M16 44 C16 24 30 14 46 14 C46 32 36 46 16 44 Z" fill="#ffffff"/>
-  <path d="M18 42 L38 22" stroke="#1b6b4a" stroke-width="3" stroke-linecap="round"/>
-  <text x="74" y="28" font-family="Source Sans Pro, Arial, sans-serif" font-size="21"
-        font-weight="700" fill="#1b6b4a">EU Minor Uses</text>
-  <text x="74" y="49" font-family="Source Sans Pro, Arial, sans-serif" font-size="14"
-        fill="#555555">Data Intelligence</text>
-</svg>

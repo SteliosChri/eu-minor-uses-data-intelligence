@@ -1,24 +1,9 @@
 # Python
 __pycache__/
-*.py[cod]
-*$py.class
 .venv/
-venv/
-env/
 .ipynb_checkpoints/
+.pytest_cache/
 
-# Large / regenerable local data artifacts
-data/raw/*.json
-data/raw/*.tsv
-data/raw/*.gz
+# Local databases, except the snapshot used by the online dashboard (~17 MB)
 data/processed/*.db
-data/processed/*.sqlite
-data/processed/*.parquet
-
-# Exception: the database snapshot used by the online dashboard (~17 MB)
 !data/processed/mucf_eurostat.db
-
-# OS & Editors
-.DS_Store
-Thumbs.db
-.vscode/
