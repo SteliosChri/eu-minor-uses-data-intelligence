@@ -59,7 +59,11 @@ def style_chart(fig, height=450):
     fig.update_yaxes(tickfont=dict(size=15), gridcolor="#e5e5e5")
     return fig
 
-
+def on_map_click():
+    """When a country is clicked on the map, write it into the country picker (one source of truth)."""
+    points = st.session_state["map"]["selection"]["points"]
+    st.session_state["country"] = GEO_FROM_ISO3[points[0]["location"]] if points else "EU27_2020"
+    
 st.set_page_config(page_title="EU Minor Uses – Data Intelligence", page_icon="🌱", layout="wide")
 
 
@@ -86,6 +90,12 @@ st.markdown(
     .hero-title { font-size: 2.2rem; font-weight: 700; line-height: 1.2; }
     .hero-sub   { font-size: 1.05rem; margin-top: 0.4rem; color: #e8f3ec; }
     .hero-meta  { font-size: 0.85rem; margin-top: 0.8rem; opacity: 0.85; }
+    /* KPI cards: containers created with key="kpi_..." get the stable class "st-key-kpi_..." */
+    div[class*="st-key-kpi"] {
+        background: #f3f6f4;
+        border-left: 5px solid #1b6b4a !important;
+        border-radius: 10px;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -101,6 +111,25 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+# --- Sidebar: country picker (alternative to the map: works on mobile and with a keyboard) ---
+with st.sidebar:
+    st.logo(str(Path(__file__).parent / "assets" / "logo.svg"), size="large")
+    st.caption("Data intelligence on pesticide risk and minor crops in the EU.")
+
+    options = ["EU27_2020"] + sorted(ISO3, key=lambda g: NAMES[g])
+    picked = st.selectbox(
+        ":material/search: Search country",
+        options,
+        format_func=lambda g: "European Union (EU-27)" if g == "EU27_2020" else NAMES[g],
+        key="country",
+        placeholder="Type a country name…",
+    )
+    st.caption("Type to search, or click a country on the map.")
+
+    st.divider()
+    st.markdown(f"**Data:** EUROSTAT  \n**Last update:** {last_update}")
+    st.link_button("View code on GitHub", "https://github.com/SteliosChri/eu-minor-uses-data-intelligence")
 
 # --- Headline: the key message, computed from the data ---
 eu = pd.read_sql(
@@ -158,12 +187,11 @@ fig.update_layout(
 map_col, info_col = st.columns([3, 2])
 
 with map_col:
-    event = st.plotly_chart(fig, on_select="rerun", selection_mode="points", config={"scrollZoom": False})
+    event =st.plotly_chart(fig, key="map", on_select=on_map_click, selection_mode="points", config={"scrollZoom": False})
 
 # --- Selected country (or the EU when nothing is selected) ---
-points = event.selection.points
-selected = GEO_FROM_ISO3[points[0]["location"]] if points else "EU27_2020"
-name = NAMES[selected]
+selected = picked
+name = "European Union (EU-27)" if selected == "EU27_2020" else NAMES[selected]
 
 with info_col:
     st.header(name)
@@ -181,20 +209,52 @@ with info_col:
     ).iloc[0]
     key_change = (key["latest"] / key["baseline"] - 1) * 100
 
-    st.metric("Change in HRI1 (2024 vs 2015–17)", f"{key_change:.0f}%")
-    st.metric("Farm to Fork target", "-50%")
+    k1, k2 = st.columns(2)
+    with k1.container(border=True, key="kpi_1"):
+        st.metric(
+            "Change in HRI1 (2024 vs 2015–17)",
+            f"{key_change:.0f}%",
+            delta=f"{key_change + 50:.0f} pts vs target",
+            delta_color="inverse",
+        )
+    with k2.container(border=True, key="kpi_2"):
+        st.metric("Farm to Fork target", "-50%", delta="by 2030", delta_color="off")
+
+    # Second row: context among the 27 member states
+    k3, k4 = st.columns(2)
+    if selected == "EU27_2020":
+        beyond = (countries["change_pct"].round(1) < -50).sum()
+        best = countries.sort_values("change_pct").iloc[0]
+        with k3.container(border=True, key="kpi_3"):
+            st.metric("Member states beyond target", f"{beyond} of 27")
+        with k4.container(border=True, key="kpi_4"):
+            st.metric("Largest reduction", best["name"], delta=f"{best['change_pct']:.0f}%", delta_color="off")
+    else:
+        rank = int(countries["change_pct"].rank().loc[countries["geo"] == selected].iloc[0])
+        with k3.container(border=True, key="kpi_5"):
+            st.metric("Rank among 27", f"{rank} of 27", delta="1 = largest reduction", delta_color="off")
+        with k4.container(border=True, key="kpi_6"):
+            st.metric(
+                "Compared with the EU",
+                f"{key_change - eu_change:+.0f} pts",
+                delta="vs EU change",
+                delta_color="off",
+            )
+
 
     if selected == "EU27_2020":
         st.caption("Showing the EU as a whole. Click a country on the map to see its own figures.")
     else:
         st.caption("Explore the tabs below for the risk trend, substance groups and minor crops.")
 
-tab_risk, tab_groups, tab_crops, tab_about = st.tabs(
-    ["📉 Risk trend", "🧪 Substance groups", "🌱 Minor crops", "ℹ️ About & data"]
-)
+# --- Section menu: real buttons (official Streamlit widget, styled by the theme) ---
+SECTIONS = ["📉 Risk trend", "🧪 Substance groups", "🌱 Minor crops", "ℹ️ About & data"]
+view = st.segmented_control("Section", SECTIONS, default=SECTIONS[0], label_visibility="collapsed")
+if view is None:  # clicking the active button unselects it: fall back to the first section
+    view = SECTIONS[0]
 
 # --- Tab 1: HRI1 trend and key figures ---
-with tab_risk:
+if view == SECTIONS[0]:
     series = pd.read_sql(
         "SELECT year, value AS hri1 FROM fact_hri WHERE geo = ? AND subst_cat = 'HRI1' ORDER BY year",
         con,
@@ -208,9 +268,12 @@ with tab_risk:
     change = (latest / baseline - 1) * 100
 
     col1, col2, col3 = st.columns(3)
-    col1.metric("Baseline 2015–17", f"{baseline:.0f}")
-    col2.metric("HRI1 2024", f"{latest:.0f}")
-    col3.metric("Change vs baseline", f"{change:.0f}%")
+    with col1.container(border=True, key="kpi_7"):
+        st.metric("Baseline 2015–17", f"{baseline:.0f}")
+    with col2.container(border=True, key="kpi_8"):
+        st.metric("HRI1 2024", f"{latest:.0f}")
+    with col3.container(border=True, key="kpi_9"):
+        st.metric("Change vs baseline", f"{change:.0f}%")
 
     if change <= -50:
         st.success("Farm to Fork target (-50%) already met.")
@@ -246,7 +309,7 @@ with tab_risk:
     )
 
 # --- Tab 2: substance groups ---
-with tab_groups:
+elif view == SECTIONS[1]:
     groups_sql = """
         SELECT year, subst_cat, value
         FROM fact_hri
@@ -284,7 +347,7 @@ with tab_groups:
     )
 
 # --- Tab 3: minor crops ---
-with tab_crops:
+elif view == SECTIONS[2]:
     if selected == "EU27_2020":
         st.info("Select a country on the map to see crops that are **major there but minor in the EU** as a whole.")
     else:
@@ -344,10 +407,12 @@ with tab_crops:
         )
 
 # --- Tab 4: about & data ---
-with tab_about:
+elif view == SECTIONS[3]:
     st.subheader("Data sources")
     meta = pd.read_sql("SELECT dataset_code, title, updated, fetched_at, n_rows FROM datasets", con)
     meta["link"] = "https://ec.europa.eu/eurostat/databrowser/view/" + meta["dataset_code"] + "/default/table"
+    meta["updated"] = meta["updated"].str[:10]
+    meta["fetched_at"] = meta["fetched_at"].str[:10]
     st.dataframe(
         meta,
         hide_index=True,
@@ -385,5 +450,44 @@ The full pipeline (download → database → validation → analysis → dashboa
         """
     )
 
-st.divider()
-st.caption("Independent portfolio project – not affiliated with EPPO. Data: EUROSTAT.")
+# --- Footer (own HTML/CSS) ---
+st.markdown(
+    """
+    <style>
+    .footer {
+        margin-top: 3rem;
+        padding: 1.5rem 2rem;
+        background: #f3f6f4;
+        border-top: 3px solid #1b6b4a;
+        border-radius: 0 0 12px 12px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2rem;
+        justify-content: space-between;
+        font-size: 0.85rem;
+        color: #555555;
+    }
+    .footer-col { flex: 1; min-width: 200px; }
+    .footer-title { font-weight: 700; color: #1b6b4a; margin-bottom: 0.3rem; }
+    .footer a { color: #1b6b4a; }
+    </style>
+    <div class="footer">
+      <div class="footer-col">
+        <div class="footer-title">About</div>
+        Independent portfolio project on pesticide risk and minor crops in the EU.
+        Not affiliated with EPPO or EUROSTAT.
+      </div>
+      <div class="footer-col">
+        <div class="footer-title">Data</div>
+        <a href="https://ec.europa.eu/eurostat" target="_blank">EUROSTAT</a> (aei_hri, aei_fm_salpest09, apro_cpsh1),
+        reused under its open data policy.
+      </div>
+      <div class="footer-col">
+        <div class="footer-title">Code</div>
+        <a href="https://github.com/SteliosChri/eu-minor-uses-data-intelligence" target="_blank">GitHub repository</a>
+        – Python, SQLite, Plotly, Streamlit.
+      </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
