@@ -109,7 +109,7 @@ st.markdown(
 with st.sidebar:
     st.logo(str(Path(__file__).parent / "assets" / "logo.svg"), size="large")
     st.caption("Data intelligence on pesticide risk and minor crops in the EU.")
-    st.markdown('<div style="height: 9rem"></div>', unsafe_allow_html=True)  # push the picker down, level with the map
+    st.markdown('<div style="height: 14rem"></div>', unsafe_allow_html=True)  # push the picker down, level with the map
 
     options = ["EU27_2020"] + sorted(ISO3, key=lambda g: NAMES[g])
     picked = st.selectbox(
