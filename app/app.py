@@ -244,57 +244,57 @@ view = st.segmented_control("Section", SECTIONS, default=SECTIONS[0], label_visi
 if view is None:  # clicking the active button unselects it: fall back to the first section
     view = SECTIONS[0]
 
-# --- Tab 1: HRI1 trend and key figures ---
+# --- Tab 1: HRI1 trend, compare countries ---
 if view == SECTIONS[0]:
+    short = lambda g: "EU-27" if g == "EU27_2020" else NAMES[g]
+    left, right = st.columns([1, 3])
+
+    with left:
+        with st.container(border=True):
+            compare = st.multiselect(
+                "Compare countries",
+                options,
+                default=list(dict.fromkeys([selected, "EU27_2020"])),  # selected country + EU, no duplicates
+                format_func=short,
+                max_selections=6,
+            )
+            period = st.pills("Time horizon", ["Since 2011", "Since 2015"], default="Since 2011")
+        compare = compare or [selected]
+
+        # Change vs 2015-17 for each selected line (same numbers as the map and the cards)
+        change = {g: eu["change_pct"] if g == "EU27_2020" else countries.set_index("geo").loc[g, "change_pct"] for g in compare}
+        best, worst = min(change, key=change.get), max(change, key=change.get)
+        with st.container(border=True):
+            c1, c2 = st.columns(2)
+            c1.metric("Largest drop", short(best), f"{change[best]:.0f}%", delta_color="inverse")
+            c2.metric("Smallest drop", short(worst), f"{change[worst]:.0f}%", delta_color="inverse")
+            st.caption(f"Change {LATEST} vs 2015–17")
+
     series = pd.read_sql(
-        "SELECT year, value AS hri1 FROM fact_hri WHERE geo = ? AND subst_cat = 'HRI1' ORDER BY year",
+        f"SELECT geo, year, value AS hri1 FROM fact_hri "
+        f"WHERE subst_cat = 'HRI1' AND geo IN ({','.join('?' * len(compare))}) ORDER BY year",
         con,
-        params=(selected,),
+        params=compare,
     )
-    series["year"] = series["year"].astype(str)
+    if period == "Since 2015":
+        series = series[series["year"] >= 2015]
+    series["country"] = series["geo"].map(short)
 
-    baseline, latest, change = key["baseline"], key["latest"], key["change_pct"]
-
-    col1, col2, col3 = st.columns(3)
-    with col1.container(border=True):
-        st.metric("Baseline 2015–17", f"{baseline:.0f}")
-    with col2.container(border=True):
-        st.metric(f"HRI1 {LATEST}", f"{latest:.0f}")
-    with col3.container(border=True):
-        st.metric("Change vs baseline", f"{change:.0f}%")
-
-    if change <= -50:
-        st.success("Farm to Fork target (-50%) already met.")
-    else:
-        st.warning(f"Not yet at the Farm to Fork target (-50%): {change + 50:.0f} points to go.")
-
-    target = baseline * 0.5
-
-    line = px.line(series, x="year", y="hri1", markers=True)
-    line.update_traces(
-        line=dict(color=GREEN, width=3),
-        marker=dict(size=8),
-        hovertemplate="Year %{x}<br>Risk index: %{y:.0f}<extra></extra>",
-    )
-    line.add_hline(
-        y=target,
-        line_dash="dash",
-        line_color=GREY,
-        annotation_text=f"Farm to Fork target 2030: {target:.0f}",
-        annotation_position="bottom left",
-        annotation_font=dict(size=15, color=GREY),
-    )
-    style_chart(line)
-    line.update_layout(
-        xaxis_title="Year",
-        yaxis_title="Pesticide risk index (HRI1)<br><sup>2011–2013 average = 100</sup>",
-        yaxis_range=[0, max(series["hri1"].max(), 100) * 1.1],
-    )
-    st.plotly_chart(line, config={"scrollZoom": False})
-    st.caption(
-        "Lower values mean lower risk. Each country is indexed to its own 2011–2013 level. "
-        "Source: EUROSTAT (aei_hri)."
-    )
+    with right.container(border=True):
+        line = px.line(series, x="year", y="hri1", color="country", markers=True)
+        line.update_traces(hovertemplate="%{fullData.name}, %{x}: %{y:.0f}<extra></extra>")
+        style_chart(line)
+        line.update_layout(
+            xaxis_title="Year",
+            yaxis_title="Pesticide risk index (HRI1)<br><sup>2011–2013 average = 100</sup>",
+            yaxis_rangemode="tozero",
+            xaxis_dtick=1,
+        )
+        st.plotly_chart(line, config={"scrollZoom": False})
+        st.caption(
+            "Lower values mean lower risk. Each country is indexed to its own 2011–2013 level, "
+            "so the lines show trends, not absolute risk. Source: EUROSTAT (aei_hri)."
+        )
 
 # --- Tab 2: substance groups ---
 elif view == SECTIONS[1]:
