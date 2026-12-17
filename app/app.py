@@ -251,7 +251,7 @@ elif view == SECTIONS[2]:
         JOIN fact_crop_production AS a
           ON  a.geo = u.geo AND a.year = u.year AND a.strucpro = 'AR_THS_HA' AND a.value > 0
           AND a.crops = CASE u.crops WHEN 'I1150' THEN 'I2300' ELSE u.crops END
-        WHERE u.unit = 'KG' AND u.pesticid IN ('F', 'H', 'I', 'M', 'PGR', 'ZR') AND u.value IS NOT NULL
+        WHERE u.unit = 'KG' AND u.pesticid IN ('F', 'H', 'I', 'M', 'PGR', 'ZR')
         """,
         con,
     )
@@ -260,7 +260,7 @@ elif view == SECTIONS[2]:
     if selected == "EU27_2020":
         # No EU total exists: take each country's latest survey and the median over countries per crop
         latest = use[use["year"] == use.groupby("geo")["year"].transform("max")]
-        per_country = latest.groupby(["geo", "crop"])["kg_per_ha"].sum()
+        per_country = latest.groupby(["geo", "crop"])["kg_per_ha"].sum(min_count=1).dropna()
         typical = per_country.groupby("crop").agg(["median", "size"])
         typical = typical[typical["size"] >= 5].sort_values("median").reset_index()
 
@@ -277,14 +277,18 @@ elif view == SECTIONS[2]:
         country = use[use["geo"] == selected]
         years = sorted(country["year"].unique())
         year = st.pills("Survey year", years, default=years[-1]) or years[-1]
-        data = country[country["year"] == year].groupby(["crop", "group"], as_index=False)["kg_per_ha"].sum()
+        data = country[country["year"] == year]
+        # Confidential groups (no value) are named next to the crop, so a missing group is not read as zero use
+        hidden = data[data["kg_per_ha"].isna()].groupby("crop")["group"].agg(lambda g: ", ".join(sorted(set(g))))
+        data = data.groupby(["crop", "group"], as_index=False)["kg_per_ha"].sum(min_count=1).dropna()
+        data["crop"] = data["crop"].map(lambda c: f"{c} ({hidden[c].lower()} confidential)" if c in hidden else c)
         top = data.groupby("crop")["kg_per_ha"].sum().nlargest(15).index
         data = data[data["crop"].isin(top)]
 
         st.subheader(f"Active substance per hectare in {name} ({year} survey)")
         st.markdown("Up to 15 crops with the highest use. Each country surveys its own selection of crops "
                     "every few years: **a missing crop was not surveyed**, which does not mean zero use. "
-                    "Confidential values are left out, so some bars are lower bounds.")
+                    "Groups with confidential values are named next to the crop and are not in the bar.")
         chart = px.bar(data, x="kg_per_ha", y="crop", color="group", orientation="h",
                        color_discrete_map=USE_COLORS, category_orders={"group": list(USE_COLORS)})
         chart.update_traces(hovertemplate="%{y}<br>%{fullData.name}: %{x:.2f} kg/ha<extra></extra>")
