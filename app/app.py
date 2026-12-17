@@ -92,7 +92,7 @@ st.markdown(
     .finding-head { font-size: 1.9rem; font-weight: 700; line-height: 1.25; color: #1a1a1a; max-width: 48rem; margin-top: 0.3rem; }
     .finding-head span { color: #1b6b4a; }
     .finding-sub { font-size: 1.05rem; color: #4a4a4a; max-width: 48rem; margin: 0.4rem 0 1.4rem 0; }
-    @media (min-height: 760px) { .st-key-sidebar_bottom { position: fixed; bottom: 1.5rem; width: 15rem; } }
+    .hero-top { display: flex; align-items: center; gap: 0.9rem; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -100,33 +100,17 @@ st.markdown(
 st.markdown(
     f"""
     <div class="hero">
-      <div class="hero-title">EU Minor Uses – Data Intelligence</div>
+      <div class="hero-top">
+        <svg viewBox="0 0 60 60" width="52" height="52"><rect width="60" height="60" rx="14" fill="#1b6b4a"/>
+          <path d="M16 44 C16 24 30 14 46 14 C46 32 36 46 16 44 Z" fill="#fff"/>
+          <path d="M18 42 L38 22" stroke="#1b6b4a" stroke-width="3" stroke-linecap="round"/></svg>
+        <div class="hero-title">EU Minor Uses – Data Intelligence</div>
+      </div>
       <div class="hero-sub">Pesticide risk trends and minor crops in the EU, based on open EUROSTAT data.</div>
     </div>
     """,
     unsafe_allow_html=True,
 )
-
-# --- Sidebar: country picker (alternative to the map: works on mobile and with a keyboard) ---
-with st.sidebar:
-    st.logo(str(Path(__file__).parent / "assets" / "logo.svg"), size="large")
-    st.caption("Data intelligence on pesticide risk and minor crops in the EU.")
-    st.markdown('<div style="height: 14rem"></div>', unsafe_allow_html=True)  # push the picker down, level with the map
-
-    options = ["EU27_2020"] + sorted(ISO3, key=lambda g: NAMES[g])
-    picked = st.selectbox(
-        ":material/search: Search country",
-        options,
-        format_func=lambda g: NAMES[g],
-        key="country",
-        placeholder="Type a country name…",
-    )
-    st.caption("Type to search, or click a country on the map.")
-
-    with st.container(key="sidebar_bottom"):  # pinned to the bottom of the sidebar (CSS above)
-        st.divider()
-        st.markdown(f"**Data:** EUROSTAT  \n**Data year:** {LATEST} (baseline 2015–17)  \n**Last update:** {last_update}")
-        st.link_button("View code on GitHub", "https://github.com/SteliosChri/eu-minor-uses-data-intelligence")
 
 # --- HRI1 change for the EU and every country: ONE query, reused everywhere below ---
 countries = pd.read_sql(
@@ -188,12 +172,20 @@ fig.update_layout(
 )
 map_col, info_col = st.columns([3, 2])
 
+# ONE country filter: this box and the map both write to st.session_state["country"]
+options = ["EU27_2020"] + sorted(ISO3, key=lambda g: NAMES[g])
+
 with map_col:
-    st.caption(":material/touch_app: Click a country to see its figures. Double-click an empty spot to go back to the EU.")
+    selected = st.selectbox(
+        ":material/search: Country",
+        options,
+        format_func=lambda g: NAMES[g],
+        key="country",
+    )
+    st.caption(":material/touch_app: Type a name above, or click a country on the map. Double-click an empty spot to go back to the EU.")
     st.plotly_chart(fig, key="map", on_select=on_map_click, selection_mode="points", config={"scrollZoom": False})
 
 # --- Selected country (or the EU when nothing is selected) ---
-selected = picked
 name = NAMES[selected]
 
 with info_col:
@@ -251,23 +243,27 @@ if view == SECTIONS[0]:
 
     with left:
         with st.container(border=True):
-            compare = st.multiselect(
-                "Compare countries",
-                options,
-                default=list(dict.fromkeys([selected, "EU27_2020"])),  # selected country + EU, no duplicates
+            st.markdown(f"**{NAMES[selected]}**")
+            others = st.multiselect(
+                "Compare with",
+                [g for g in options if g != selected],  # the selected country is always on the chart
+                default=[] if selected == "EU27_2020" else ["EU27_2020"],
                 format_func=short,
-                max_selections=6,
+                max_selections=5,
             )
             period = st.pills("Time horizon", ["Since 2011", "Since 2015"], default="Since 2011")
-        compare = compare or [selected]
+        compare = [selected] + others
 
         # Change vs 2015-17 for each selected line (same numbers as the map and the cards)
         change = {g: eu["change_pct"] if g == "EU27_2020" else countries.set_index("geo").loc[g, "change_pct"] for g in compare}
         best, worst = min(change, key=change.get), max(change, key=change.get)
         with st.container(border=True):
-            c1, c2 = st.columns(2)
-            c1.metric("Largest drop", short(best), f"{change[best]:.0f}%", delta_color="inverse")
-            c2.metric("Smallest drop", short(worst), f"{change[worst]:.0f}%", delta_color="inverse")
+            if len(compare) == 1:  # one line: nothing to rank, show its change
+                st.metric("Change", short(best), f"{change[best]:.0f}%", delta_color="inverse")
+            else:
+                c1, c2 = st.columns(2)
+                c1.metric("Largest drop", short(best), f"{change[best]:.0f}%", delta_color="inverse")
+                c2.metric("Smallest drop", short(worst), f"{change[worst]:.0f}%", delta_color="inverse")
             st.caption(f"Change {LATEST} vs 2015–17")
 
     series = pd.read_sql(
@@ -469,7 +465,8 @@ st.markdown(
       <div class="footer-col">
         <div class="footer-title">Data</div>
         <a href="https://ec.europa.eu/eurostat" target="_blank">EUROSTAT</a> (aei_hri, aei_fm_salpest09, apro_cpsh1),
-        reused under its open data policy.
+        reused under its open data policy.<br>
+        Data year {LATEST} (baseline 2015–17) · last update {last_update}
       </div>
       <div class="footer-col">
         <div class="footer-title">Code</div>
@@ -477,6 +474,6 @@ st.markdown(
         – Python, SQLite, Plotly, Streamlit.
       </div>
     </div>
-    """,
+    """.replace("{LATEST}", str(LATEST)).replace("{last_update}", last_update),
     unsafe_allow_html=True,
 )
